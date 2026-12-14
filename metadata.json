@@ -1,0 +1,8 @@
+{
+  "name": "GESTOCK PRO",
+  "description": "Logiciel professionnel de gestion commerciale, stock, ventes, transferts inter-sites, personnel et finances (Dépôt Principal, Boutique 1, Boutique 2).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

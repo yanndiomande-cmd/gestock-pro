@@ -1,0 +1,1062 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES & RBAC HELPERS
+    // =========================================================================
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_.+\\-@]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'yannd385@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return userDocExists() && userDoc().isActive == true;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (isActiveUser() && userDoc().role == 'super_admin');
+    }
+
+    function isManager() {
+      return isActiveUser() && userDoc().role == 'manager';
+    }
+
+    function isVendeurPrincipal() {
+      return isActiveUser() && userDoc().role == 'vendeur_principal';
+    }
+
+    function isVendeurDepot() {
+      return isActiveUser() && userDoc().role == 'vendeur_depot';
+    }
+
+    function userLocation() {
+      return userDoc().locationId;
+    }
+
+    function isValidLocationId(locId) {
+      return locId in ['depot_principal', 'boutique_1', 'boutique_2'];
+    }
+
+    function isValidRole(role) {
+      return role in ['super_admin', 'manager', 'vendeur_principal', 'vendeur_depot'];
+    }
+
+    function canAccessLocation(locId) {
+      return isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && userLocation() == locId)
+        || (isVendeurDepot() && locId == 'depot_principal');
+    }
+
+    function hasVerifiedInvite() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/staff_invites/$(request.auth.token.email))
+        && get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email)).data.isClaimed == false;
+    }
+
+    function verifiedInvite() {
+      return get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email)).data;
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATION BLUEPRINTS
+    // =========================================================================
+
+    function isValidLocation(data) {
+      return data.keys().hasAll(['id', 'name', 'type', 'address', 'phone', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'type', 'address', 'phone', 'isActive', 'updatedAt'])
+        && isValidLocationId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.type in ['depot', 'boutique']
+        && data.address is string && data.address.size() <= 200
+        && data.phone is string && data.phone.size() <= 40
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'matricule', 'firstName', 'lastName', 'email', 'phone', 'role', 'locationId', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'matricule', 'firstName', 'lastName', 'email', 'phone', 'role', 'locationId', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.matricule is string && data.matricule.size() >= 5 && data.matricule.size() <= 32 && data.matricule.matches('^[A-Z0-9\\-]+$')
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 40
+        && isValidRole(data.role)
+        && data.locationId in ['depot_principal', 'boutique_1', 'boutique_2', 'all']
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['email', 'matricule', 'firstName', 'lastName', 'phone', 'role', 'locationId', 'isClaimed', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'matricule', 'firstName', 'lastName', 'phone', 'role', 'locationId', 'isClaimed', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.matricule is string && data.matricule.size() >= 5 && data.matricule.size() <= 32 && data.matricule.matches('^[A-Z0-9\\-]+$')
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && data.phone is string && data.phone.size() <= 40
+        && isValidRole(data.role)
+        && data.locationId in ['depot_principal', 'boutique_1', 'boutique_2', 'all']
+        && data.isClaimed is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffDirectoryEntry(data) {
+      return data.keys().hasAll(['uid', 'matricule', 'displayName', 'role', 'locationId', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'matricule', 'displayName', 'role', 'locationId', 'isActive', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.matricule is string && data.matricule.size() >= 5 && data.matricule.size() <= 32 && data.matricule.matches('^[A-Z0-9\\-]+$')
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 160
+        && isValidRole(data.role)
+        && data.locationId in ['depot_principal', 'boutique_1', 'boutique_2', 'all']
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['currentValue', 'prefix', 'updatedAt'])
+        && data.keys().hasOnly(['currentValue', 'prefix', 'updatedAt'])
+        && data.currentValue is int && data.currentValue >= 0 && data.currentValue <= 100000000
+        && data.prefix is string && data.prefix.size() >= 2 && data.prefix.size() <= 16
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'description', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 300
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['reference', 'name', 'characteristics', 'category', 'unit', 'purchasePrice', 'sellingPrice', 'minStockThreshold', 'maxStockThreshold', 'barcode', 'imageUrl', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reference', 'name', 'characteristics', 'category', 'unit', 'purchasePrice', 'sellingPrice', 'minStockThreshold', 'maxStockThreshold', 'minStockFormula', 'minStockOffset', 'barcode', 'imageUrl', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.reference is string && data.reference.size() >= 5 && data.reference.size() <= 32 && data.reference.matches('^ART-[0-9]{5,}$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.characteristics is string && data.characteristics.size() <= 600
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.purchasePrice is int && data.purchasePrice >= 0 && data.purchasePrice <= 1000000000
+        && data.sellingPrice is int && data.sellingPrice >= 0 && data.sellingPrice <= 1000000000
+        && data.minStockThreshold is int && data.minStockThreshold >= 0 && data.minStockThreshold <= 1000000
+        && (data.maxStockThreshold == null || (data.maxStockThreshold is int && data.maxStockThreshold >= 0 && data.maxStockThreshold <= 10000000))
+        && (!('minStockFormula' in data) || data.minStockFormula == null || data.minStockFormula in ['max_minus_offset', 'custom'])
+        && (!('minStockOffset' in data) || data.minStockOffset == null || (data.minStockOffset is int && data.minStockOffset >= 0 && data.minStockOffset <= 1000000))
+        && (data.barcode == null || (data.barcode is string && data.barcode.size() <= 64))
+        && (data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 1200))
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockLevel(data) {
+      return data.keys().hasAll(['locationId', 'productId', 'productReference', 'productName', 'quantity', 'reservedQuantity', 'updatedAt'])
+        && data.keys().hasOnly(['locationId', 'productId', 'productReference', 'productName', 'quantity', 'reservedQuantity', 'lastTransferId', 'updatedAt'])
+        && isValidLocationId(data.locationId)
+        && isValidId(data.productId)
+        && data.productReference is string && data.productReference.size() >= 5 && data.productReference.size() <= 32
+        && data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 140
+        && data.quantity is int && data.quantity >= -1000000 && data.quantity <= 100000000
+        && data.reservedQuantity is int && data.reservedQuantity >= 0 && data.reservedQuantity <= 100000000
+        && (!('lastTransferId' in data) || data.lastTransferId == null || isValidId(data.lastTransferId))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll(['locationId', 'productId', 'productReference', 'productName', 'type', 'quantityDelta', 'balanceBefore', 'balanceAfter', 'referenceId', 'note', 'performedBy', 'performedByName', 'createdAt'])
+        && data.keys().hasOnly(['locationId', 'productId', 'productReference', 'productName', 'type', 'quantityDelta', 'balanceBefore', 'balanceAfter', 'referenceId', 'note', 'performedBy', 'performedByName', 'createdAt'])
+        && isValidLocationId(data.locationId)
+        && isValidId(data.productId)
+        && data.productReference is string && data.productReference.size() >= 5 && data.productReference.size() <= 32
+        && data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 140
+        && data.type in ['approvisionnement', 'transfert_sortie', 'transfert_entree', 'transfert_rejet_retour', 'vente', 'vente_modification', 'vente_annulation', 'ajustement']
+        && data.quantityDelta is int && data.quantityDelta >= -100000000 && data.quantityDelta <= 100000000
+        && data.balanceBefore is int && data.balanceBefore >= -1000000 && data.balanceBefore <= 100000000
+        && data.balanceAfter is int && data.balanceAfter >= -1000000 && data.balanceAfter <= 100000000
+        && isValidId(data.referenceId)
+        && data.note is string && data.note.size() <= 250
+        && isValidId(data.performedBy)
+        && data.performedByName is string && data.performedByName.size() >= 2 && data.performedByName.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTransfer(data) {
+      return data.keys().hasAll(['transferNumber', 'sourceLocationId', 'destinationLocationId', 'status', 'items', 'totalItemsCount', 'totalValue', 'notes', 'rejectionReason', 'createdBy', 'createdByName', 'createdAt', 'validatedBy', 'validatedByName', 'validatedAt', 'updatedAt'])
+        && data.keys().hasOnly(['transferNumber', 'sourceLocationId', 'destinationLocationId', 'status', 'items', 'totalItemsCount', 'totalValue', 'receivedItemsCount', 'receivedValue', 'hasDiscrepancy', 'anomalyComment', 'reconciliationStatus', 'reconciledBy', 'reconciledByName', 'reconciledAt', 'reconciliationNote', 'notes', 'rejectionReason', 'createdBy', 'createdByName', 'createdAt', 'validatedBy', 'validatedByName', 'validatedAt', 'updatedAt'])
+        && data.transferNumber is string && data.transferNumber.size() >= 5 && data.transferNumber.size() <= 32 && data.transferNumber.matches('^TRF-[0-9]{4}-[0-9]{4,}$')
+        && data.sourceLocationId == 'depot_principal'
+        && data.destinationLocationId in ['boutique_1', 'boutique_2']
+        && data.status in ['en_attente', 'valide', 'rejete']
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.items[0] is map
+        && data.items[0].productId is string && isValidId(data.items[0].productId)
+        && data.items[0].quantity is int && data.items[0].quantity > 0
+        && data.totalItemsCount is int && data.totalItemsCount > 0 && data.totalItemsCount <= 10000000
+        && data.totalValue is int && data.totalValue >= 0 && data.totalValue <= 2000000000
+        && (!('receivedItemsCount' in data) || data.receivedItemsCount == null || (data.receivedItemsCount is int && data.receivedItemsCount >= 0 && data.receivedItemsCount <= 10000000))
+        && (!('receivedValue' in data) || data.receivedValue == null || (data.receivedValue is int && data.receivedValue >= 0 && data.receivedValue <= 2000000000))
+        && (!('hasDiscrepancy' in data) || data.hasDiscrepancy is bool)
+        && (!('anomalyComment' in data) || data.anomalyComment == null || (data.anomalyComment is string && data.anomalyComment.size() <= 400))
+        && (!('reconciliationStatus' in data) || data.reconciliationStatus in ['non_requis', 'en_attente_rapprochement', 'rapproche'])
+        && (!('reconciledBy' in data) || data.reconciledBy == null || isValidId(data.reconciledBy))
+        && (!('reconciledByName' in data) || data.reconciledByName == null || (data.reconciledByName is string && data.reconciledByName.size() <= 160))
+        && (!('reconciledAt' in data) || data.reconciledAt == null || data.reconciledAt is timestamp)
+        && (!('reconciliationNote' in data) || data.reconciliationNote == null || (data.reconciliationNote is string && data.reconciliationNote.size() <= 400))
+        && data.notes is string && data.notes.size() <= 400
+        && (data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 400))
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 160
+        && data.createdAt is timestamp
+        && (data.validatedBy == null || isValidId(data.validatedBy))
+        && (data.validatedByName == null || (data.validatedByName is string && data.validatedByName.size() <= 160))
+        && (data.validatedAt == null || data.validatedAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll(['saleNumber', 'locationId', 'sellerId', 'sellerName', 'sellerMatricule', 'items', 'totalAmount', 'paymentMethod', 'customerName', 'notes', 'editableUntil', 'createdAt', 'updatedAt', 'lastEditedBy'])
+        && data.keys().hasOnly(['saleNumber', 'locationId', 'sellerId', 'sellerName', 'sellerMatricule', 'items', 'totalAmount', 'paymentMethod', 'paymentBreakdown', 'customerName', 'notes', 'status', 'cancelledAt', 'cancelledBy', 'cancelledByName', 'cancellationReason', 'editableUntil', 'createdAt', 'updatedAt', 'lastEditedBy'])
+        && data.saleNumber is string && data.saleNumber.size() >= 5 && data.saleNumber.size() <= 32 && data.saleNumber.matches('^VNT-[0-9]{4}-[0-9]{4,}$')
+        && isValidLocationId(data.locationId)
+        && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 2 && data.sellerName.size() <= 160
+        && data.sellerMatricule is string && data.sellerMatricule.size() >= 5 && data.sellerMatricule.size() <= 32
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.items[0] is map
+        && data.items[0].productId is string && isValidId(data.items[0].productId)
+        && data.items[0].quantity is int && data.items[0].quantity > 0
+        && data.items[0].unitPrice is int && data.items[0].unitPrice >= 0
+        && (!('unitPurchasePrice' in data.items[0]) || (data.items[0].unitPurchasePrice is int && data.items[0].unitPurchasePrice >= 0))
+        && data.items[0].subtotal is int && data.items[0].subtotal >= 0
+        && data.totalAmount is int && data.totalAmount >= 0 && data.totalAmount <= 2000000000
+        && data.paymentMethod in ['especes', 'mobile_money', 'virement', 'carte']
+        && (!('paymentBreakdown' in data) || (data.paymentBreakdown is list && data.paymentBreakdown.size() >= 1 && data.paymentBreakdown.size() <= 4 && data.paymentBreakdown[0] is map && data.paymentBreakdown[0].method in ['especes', 'mobile_money', 'virement', 'carte'] && data.paymentBreakdown[0].amount is int && data.paymentBreakdown[0].amount > 0))
+        && data.customerName is string && data.customerName.size() <= 140
+        && data.notes is string && data.notes.size() <= 400
+        && (!('status' in data) || data.status in ['validee', 'annulee'])
+        && (!('cancelledAt' in data) || data.cancelledAt == null || data.cancelledAt is timestamp)
+        && (!('cancelledBy' in data) || data.cancelledBy == null || isValidId(data.cancelledBy))
+        && (!('cancelledByName' in data) || data.cancelledByName == null || (data.cancelledByName is string && data.cancelledByName.size() <= 160))
+        && (!('cancellationReason' in data) || data.cancellationReason == null || (data.cancellationReason is string && data.cancellationReason.size() <= 300))
+        && data.editableUntil is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.lastEditedBy == null || isValidId(data.lastEditedBy));
+    }
+
+    function isValidFinanceEntry(data) {
+      return data.keys().hasAll(['locationId', 'type', 'category', 'amount', 'description', 'relatedSaleId', 'receiptUrl', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['referenceNumber', 'locationId', 'type', 'category', 'amount', 'paymentMethod', 'description', 'relatedSaleId', 'receiptUrl', 'createdBy', 'createdByName', 'createdAt'])
+        && (!('referenceNumber' in data) || data.referenceNumber == null || (data.referenceNumber is string && data.referenceNumber.size() >= 5 && data.referenceNumber.size() <= 32 && data.referenceNumber.matches('^(DEP|FIN)-[0-9]{4}-[0-9]{4,}$')))
+        && isValidLocationId(data.locationId)
+        && data.type in ['recette_vente', 'depense', 'versement_banque', 'apport_caisse']
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.amount is int && data.amount > 0 && data.amount <= 2000000000
+        && (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['especes', 'mobile_money', 'virement', 'carte'])
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 300
+        && (data.relatedSaleId == null || isValidId(data.relatedSaleId))
+        && (data.receiptUrl == null || (data.receiptUrl is string && data.receiptUrl.size() <= 600))
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'entityType', 'entityId', 'locationId', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['action', 'entityType', 'entityId', 'locationId', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
+        && data.action is string && data.action.size() >= 3 && data.action.size() <= 64
+        && data.entityType in ['user', 'product', 'category', 'stock', 'transfer', 'sale', 'daily_report', 'finance', 'location', 'inventory']
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.locationId in ['depot_principal', 'boutique_1', 'boutique_2', 'all']
+        && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 160
+        && isValidRole(data.actorRole)
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDailyReport(data) {
+      return data.keys().hasAll(['reportNumber', 'reportDateKey', 'reportDateLabel', 'locationId', 'locationName', 'sellerId', 'sellerName', 'sellerMatricule', 'salesIds', 'salesDetails', 'items', 'salesCount', 'totalQuantity', 'totalAmount', 'notes', 'status', 'deletedAt', 'deletedBy', 'deletedByName', 'deletionReason', 'editableUntil', 'createdAt', 'updatedAt', 'lastEditedBy'])
+        && data.keys().hasOnly(['reportNumber', 'reportDateKey', 'reportDateLabel', 'locationId', 'locationName', 'sellerId', 'sellerName', 'sellerMatricule', 'salesIds', 'salesDetails', 'items', 'salesCount', 'totalQuantity', 'totalAmount', 'notes', 'status', 'deletedAt', 'deletedBy', 'deletedByName', 'deletionReason', 'editableUntil', 'createdAt', 'updatedAt', 'lastEditedBy'])
+        && data.reportNumber is string && data.reportNumber.size() >= 5 && data.reportNumber.size() <= 32 && data.reportNumber.matches('^RPT-[0-9]{4}-[0-9]{4,}$')
+        && data.reportDateKey is string && data.reportDateKey.size() == 10 && data.reportDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.reportDateLabel is string && data.reportDateLabel.size() >= 8 && data.reportDateLabel.size() <= 16
+        && isValidLocationId(data.locationId)
+        && data.locationName is string && data.locationName.size() >= 2 && data.locationName.size() <= 120
+        && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 2 && data.sellerName.size() <= 160
+        && data.sellerMatricule is string && data.sellerMatricule.size() >= 5 && data.sellerMatricule.size() <= 32
+        && data.salesIds is list && data.salesIds.size() <= 200
+        && (data.salesIds.size() == 0 || data.salesIds[0] is string)
+        && data.salesDetails is list && data.salesDetails.size() <= 200
+        && (data.salesDetails.size() == 0 || data.salesDetails[0] is map)
+        && data.items is list && data.items.size() <= 200
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.salesCount is int && data.salesCount >= 0 && data.salesCount <= 10000
+        && data.totalQuantity is int && data.totalQuantity >= 0 && data.totalQuantity <= 1000000
+        && data.totalAmount is int && data.totalAmount >= 0 && data.totalAmount <= 2000000000
+        && data.notes is string && data.notes.size() <= 500
+        && data.status in ['valide', 'supprime']
+        && (data.deletedAt == null || data.deletedAt is timestamp)
+        && (data.deletedBy == null || isValidId(data.deletedBy))
+        && (data.deletedByName == null || (data.deletedByName is string && data.deletedByName.size() <= 160))
+        && (data.deletionReason == null || (data.deletionReason is string && data.deletionReason.size() <= 300))
+        && data.editableUntil is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.lastEditedBy == null || isValidId(data.lastEditedBy));
+    }
+
+    function isValidBoutiqueTarget(data) {
+      return data.keys().hasAll(['locationId', 'productId', 'productReference', 'productName', 'targetQuantity', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['locationId', 'productId', 'productReference', 'productName', 'targetQuantity', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && data.locationId in ['boutique_1', 'boutique_2']
+        && isValidId(data.productId)
+        && data.productReference is string && data.productReference.size() >= 5 && data.productReference.size() <= 32
+        && data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 140
+        && data.targetQuantity is int && data.targetQuantity >= 0 && data.targetQuantity <= 1000000
+        && isValidId(data.updatedBy)
+        && data.updatedByName is string && data.updatedByName.size() >= 2 && data.updatedByName.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventory(data) {
+      return data.keys().hasAll(['inventoryNumber', 'locationId', 'status', 'items', 'totalItemsChecked', 'discrepanciesCount', 'notes', 'performedBy', 'performedByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['inventoryNumber', 'locationId', 'status', 'items', 'totalItemsChecked', 'discrepanciesCount', 'notes', 'adjustmentsApplied', 'validatedBy', 'validatedByName', 'validatedAt', 'performedBy', 'performedByName', 'createdAt', 'updatedAt'])
+        && data.inventoryNumber is string && data.inventoryNumber.size() >= 5 && data.inventoryNumber.size() <= 32
+        && isValidLocationId(data.locationId)
+        && data.status in ['brouillon', 'cloture']
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 200
+        && data.items[0] is map
+        && data.items[0].productId is string && isValidId(data.items[0].productId)
+        && data.totalItemsChecked is int && data.totalItemsChecked >= 0 && data.totalItemsChecked <= 10000
+        && data.discrepanciesCount is int && data.discrepanciesCount >= 0 && data.discrepanciesCount <= 10000
+        && data.notes is string && data.notes.size() <= 400
+        && (!('adjustmentsApplied' in data) || data.adjustmentsApplied is bool)
+        && (!('validatedBy' in data) || data.validatedBy == null || isValidId(data.validatedBy))
+        && (!('validatedByName' in data) || data.validatedByName == null || (data.validatedByName is string && data.validatedByName.size() <= 160))
+        && (!('validatedAt' in data) || data.validatedAt == null || data.validatedAt is timestamp)
+        && isValidId(data.performedBy)
+        && data.performedByName is string && data.performedByName.size() >= 2 && data.performedByName.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    match /locations/{locationId} {
+      allow get: if isValidId(locationId) && (isSuperAdmin() || isActiveUser());
+      allow list: if isSuperAdmin() || isActiveUser();
+      allow create: if isValidId(locationId)
+        && isValidLocation(incoming())
+        && isSuperAdmin()
+        && incoming().id == locationId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(locationId)
+        && isValidLocation(incoming())
+        && isSuperAdmin()
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'phone', 'isActive', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      // PII strictly isolated to owner or Super Admin
+      allow get: if isValidId(userId) && (
+        (isSignedIn() && request.auth.uid == userId)
+        || isSuperAdmin()
+      );
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      // No self-signup: only Super Admin, verified bootstrapped Super Admin, or verified Super-Admin invite claim
+      allow create: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().createdBy == request.auth.uid)
+          || (
+            isBootstrappedSuperAdmin()
+            && userId == request.auth.uid
+            && incoming().role == 'super_admin'
+            && incoming().locationId == 'all'
+            && incoming().isActive == true
+            && incoming().createdBy == request.auth.uid
+          )
+          || (
+            hasVerifiedInvite()
+            && userId == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && incoming().role == verifiedInvite().role
+            && incoming().locationId == verifiedInvite().locationId
+            && incoming().matricule == verifiedInvite().matricule
+            && incoming().isActive == true
+            && incoming().createdBy == verifiedInvite().createdBy
+          )
+        );
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && isSuperAdmin()
+        && incoming().uid == existing().uid
+        && incoming().matricule == existing().matricule
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'lastName', 'email', 'phone', 'role', 'locationId', 'isActive', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /staff_invites/{inviteId} {
+      allow get: if isValidInviteId(inviteId) && (
+        isSuperAdmin()
+        || (isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email == inviteId)
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isValidInviteId(inviteId)
+        && isValidStaffInvite(incoming())
+        && isSuperAdmin()
+        && incoming().email == inviteId
+        && incoming().isClaimed == false
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidInviteId(inviteId)
+        && isValidStaffInvite(incoming())
+        && incoming().email == existing().email
+        && incoming().matricule == existing().matricule
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'lastName', 'phone', 'role', 'locationId', 'isClaimed', 'updatedAt']))
+          || (
+            isSignedIn()
+            && request.auth.token.email_verified == true
+            && request.auth.token.email == existing().email
+            && existing().isClaimed == false
+            && incoming().isClaimed == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidInviteId(inviteId) && isSuperAdmin();
+    }
+
+    match /staff_directory/{userId} {
+      // Non-PII directory for displaying employee names/matricules
+      allow get: if isValidId(userId) && (isSuperAdmin() || isActiveUser());
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isActiveUser() && resource.data.locationId == userLocation())
+        || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isValidStaffDirectoryEntry(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isBootstrappedSuperAdmin() && userId == request.auth.uid && incoming().role == 'super_admin')
+          || (hasVerifiedInvite() && userId == request.auth.uid && incoming().role == verifiedInvite().role && incoming().locationId == verifiedInvite().locationId && incoming().matricule == verifiedInvite().matricule)
+        );
+      allow update: if isValidId(userId)
+        && isValidStaffDirectoryEntry(incoming())
+        && isSuperAdmin()
+        && incoming().uid == existing().uid
+        && incoming().matricule == existing().matricule
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'locationId', 'isActive', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /counters/{counterId} {
+      allow get: if isValidId(counterId) && (isSuperAdmin() || isActiveUser());
+      allow list: if false;
+      allow create: if isValidId(counterId)
+        && isValidCounter(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (counterId == 'products_seq' && isManager())
+          || (counterId == 'transfers_seq' && isManager())
+          || (counterId == 'inventories_seq' && isManager())
+          || (counterId == 'sales_seq' && isActiveUser())
+          || (counterId == 'expenses_seq' && isActiveUser())
+          || (counterId == 'finances_seq' && isActiveUser())
+        );
+      allow update: if isValidId(counterId)
+        && isValidCounter(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().prefix == existing().prefix
+        && incoming().currentValue == existing().currentValue + 1
+        && incoming().diff(existing()).affectedKeys().hasOnly(['currentValue', 'updatedAt'])
+        && (
+          isSuperAdmin()
+          || (counterId == 'products_seq' && isManager())
+          || (counterId == 'transfers_seq' && isManager())
+          || (counterId == 'inventories_seq' && isManager())
+          || (counterId == 'sales_seq' && isActiveUser())
+          || (counterId == 'expenses_seq' && isActiveUser())
+          || (counterId == 'finances_seq' && isActiveUser())
+        );
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (isSuperAdmin() || isActiveUser());
+      allow list: if isSuperAdmin() || isActiveUser();
+      allow create: if isValidId(categoryId)
+        && isValidCategory(incoming())
+        && (isSuperAdmin() || isManager())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId)
+        && isValidCategory(incoming())
+        && (isSuperAdmin() || isManager())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'isActive', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /articles/{productId} {
+      allow get: if isValidId(productId) && (isSuperAdmin() || isActiveUser());
+      allow list: if isSuperAdmin() || isActiveUser();
+      allow create: if isValidId(productId)
+        && isValidProduct(incoming())
+        && (isSuperAdmin() || isManager())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isValidProduct(incoming())
+        && (isSuperAdmin() || isManager())
+        && incoming().reference == existing().reference
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'characteristics', 'category', 'unit', 'purchasePrice', 'sellingPrice', 'minStockThreshold', 'maxStockThreshold', 'minStockFormula', 'minStockOffset', 'barcode', 'imageUrl', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(productId) && (isSuperAdmin() || isManager());
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (isSuperAdmin() || isActiveUser());
+      allow list: if isSuperAdmin() || isActiveUser();
+      allow create: if isValidId(productId)
+        && isValidProduct(incoming())
+        && (isSuperAdmin() || isManager())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isValidProduct(incoming())
+        && (isSuperAdmin() || isManager())
+        && incoming().reference == existing().reference
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'characteristics', 'category', 'unit', 'purchasePrice', 'sellingPrice', 'minStockThreshold', 'maxStockThreshold', 'minStockFormula', 'minStockOffset', 'barcode', 'imageUrl', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(productId) && (isSuperAdmin() || isManager());
+    }
+
+    match /stocks/{stockId} {
+      allow get: if isValidId(stockId) && canAccessLocation(resource.data.locationId);
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+        || (isVendeurDepot() && resource.data.locationId == 'depot_principal');
+
+      allow create: if isValidId(stockId)
+        && isValidStockLevel(incoming())
+        && (incoming().quantity >= 0 || isSuperAdmin())
+        && stockId == incoming().locationId + '_' + incoming().productId
+        && (
+          exists(/databases/$(database)/documents/articles/$(incoming().productId))
+          || existsAfter(/databases/$(database)/documents/articles/$(incoming().productId))
+          || exists(/databases/$(database)/documents/products/$(incoming().productId))
+          || existsAfter(/databases/$(database)/documents/products/$(incoming().productId))
+        )
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() || isManager())
+          || (
+            isVendeurPrincipal()
+            && incoming().locationId == userLocation()
+            && incoming().reservedQuantity == 0
+            && incoming().lastTransferId != null
+            && getAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferId)).data.status == 'valide'
+            && getAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferId)).data.destinationLocationId == userLocation()
+          )
+        );
+
+      allow update: if isValidId(stockId)
+        && isValidStockLevel(incoming())
+        && (incoming().quantity >= 0 || isSuperAdmin())
+        && incoming().locationId == existing().locationId
+        && incoming().productId == existing().productId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['productReference', 'productName', 'quantity', 'reservedQuantity', 'lastTransferId', 'updatedAt'])
+        && (
+          isSuperAdmin()
+          || isManager()
+          || (
+            isVendeurPrincipal()
+            && existing().locationId == userLocation()
+            && incoming().reservedQuantity == existing().reservedQuantity
+          )
+          || (
+            isVendeurDepot()
+            && existing().locationId == 'depot_principal'
+            && incoming().reservedQuantity == existing().reservedQuantity
+          )
+          || (
+            // Vendeur Principal releasing depot_principal reservedQuantity atomically during transfer validation/rejection
+            isVendeurPrincipal()
+            && existing().locationId == 'depot_principal'
+            && incoming().lastTransferId != null
+            && get(/databases/$(database)/documents/transfers/$(incoming().lastTransferId)).data.status == 'en_attente'
+            && get(/databases/$(database)/documents/transfers/$(incoming().lastTransferId)).data.destinationLocationId == userLocation()
+            && incoming().reservedQuantity <= existing().reservedQuantity
+            && (
+              (
+                getAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferId)).data.status == 'valide'
+                && incoming().quantity == existing().quantity
+              )
+              || (
+                getAfter(/databases/$(database)/documents/transfers/$(incoming().lastTransferId)).data.status == 'rejete'
+                && incoming().quantity == existing().quantity + (existing().reservedQuantity - incoming().reservedQuantity)
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(stockId)
+        && (isSuperAdmin() || isManager())
+        && (!('reservedQuantity' in resource.data) || resource.data.reservedQuantity == 0);
+    }
+
+    match /stock_movements/{movementId} {
+      allow get: if isValidId(movementId) && canAccessLocation(resource.data.locationId);
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+        || (isVendeurDepot() && resource.data.locationId == 'depot_principal');
+      allow create: if isValidId(movementId)
+        && isValidStockMovement(incoming())
+        && ((incoming().balanceBefore >= 0 && incoming().balanceAfter >= 0) || isSuperAdmin())
+        && incoming().performedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          canAccessLocation(incoming().locationId)
+          || (
+            isVendeurPrincipal()
+            && incoming().locationId == 'depot_principal'
+            && incoming().type == 'transfert_rejet_retour'
+            && getAfter(/databases/$(database)/documents/transfers/$(incoming().referenceId)).data.status == 'rejete'
+            && getAfter(/databases/$(database)/documents/transfers/$(incoming().referenceId)).data.destinationLocationId == userLocation()
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /transfers/{transferId} {
+      allow get: if isValidId(transferId) && (
+        isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.destinationLocationId == userLocation())
+      );
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.destinationLocationId == userLocation());
+
+      // Seul le Manager crée les transferts (en_attente)
+      allow create: if isValidId(transferId)
+        && isValidTransfer(incoming())
+        && isManager()
+        && incoming().sourceLocationId == 'depot_principal'
+        && incoming().status == 'en_attente'
+        && incoming().validatedBy == null
+        && incoming().validatedByName == null
+        && incoming().validatedAt == null
+        && incoming().rejectionReason == null
+        && (!('receivedItemsCount' in incoming()) || incoming().receivedItemsCount == null)
+        && (!('receivedValue' in incoming()) || incoming().receivedValue == null)
+        && (!('hasDiscrepancy' in incoming()) || incoming().hasDiscrepancy == false)
+        && (!('anomalyComment' in incoming()) || incoming().anomalyComment == null)
+        && (!('reconciliationStatus' in incoming()) || incoming().reconciliationStatus == 'non_requis')
+        && (!('reconciledBy' in incoming()) || incoming().reconciledBy == null)
+        && (!('reconciledByName' in incoming()) || incoming().reconciledByName == null)
+        && (!('reconciledAt' in incoming()) || incoming().reconciledAt == null)
+        && (!('reconciliationNote' in incoming()) || incoming().reconciliationNote == null)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action 1 : Seul le Vendeur Principal de la boutique destinataire valide ou rejette (jamais le Manager)
+      // Action 2 : Rapprochement physique post-réception (Manager ou Super Admin) si écart ou rejet
+      allow update: if isValidId(transferId)
+        && isValidTransfer(incoming())
+        && incoming().transferNumber == existing().transferNumber
+        && incoming().sourceLocationId == existing().sourceLocationId
+        && incoming().destinationLocationId == existing().destinationLocationId
+        && incoming().totalItemsCount == existing().totalItemsCount
+        && incoming().totalValue == existing().totalValue
+        && incoming().notes == existing().notes
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().status == 'en_attente'
+            && isVendeurPrincipal()
+            && existing().destinationLocationId == userLocation()
+            && incoming().status in ['valide', 'rejete']
+            && (
+              incoming().status == 'valide'
+              || (incoming().rejectionReason is string && incoming().rejectionReason.size() >= 3 && incoming().rejectionReason.size() <= 400)
+            )
+            && incoming().validatedBy == request.auth.uid
+            && incoming().validatedAt == request.time
+            && incoming().items is list && incoming().items.size() == existing().items.size()
+            && (!('reconciliationStatus' in incoming()) || incoming().reconciliationStatus in ['non_requis', 'en_attente_rapprochement'])
+            && (!('reconciledBy' in incoming()) || incoming().reconciledBy == null)
+            && (!('reconciledByName' in incoming()) || incoming().reconciledByName == null)
+            && (!('reconciledAt' in incoming()) || incoming().reconciledAt == null)
+            && (!('reconciliationNote' in incoming()) || incoming().reconciliationNote == null)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'items', 'receivedItemsCount', 'receivedValue', 'hasDiscrepancy', 'anomalyComment', 'reconciliationStatus', 'rejectionReason', 'validatedBy', 'validatedByName', 'validatedAt', 'updatedAt'])
+          )
+          || (
+            existing().status in ['valide', 'rejete']
+            && existing().reconciliationStatus == 'en_attente_rapprochement'
+            && (isManager() || isSuperAdmin())
+            && incoming().status == existing().status
+            && incoming().rejectionReason == existing().rejectionReason
+            && incoming().validatedBy == existing().validatedBy
+            && incoming().validatedByName == existing().validatedByName
+            && incoming().validatedAt == existing().validatedAt
+            && incoming().reconciliationStatus == 'rapproche'
+            && incoming().reconciledBy == request.auth.uid
+            && incoming().reconciledAt == request.time
+            && incoming().reconciliationNote is string && incoming().reconciliationNote.size() >= 5 && incoming().reconciliationNote.size() <= 400
+            && incoming().items is list && incoming().items.size() == existing().items.size()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'reconciliationStatus', 'reconciledBy', 'reconciledByName', 'reconciledAt', 'reconciliationNote', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && canAccessLocation(resource.data.locationId);
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+        || (isVendeurDepot() && resource.data.locationId == 'depot_principal');
+
+      allow create: if isValidId(saleId)
+        && isValidSale(incoming())
+        && canAccessLocation(incoming().locationId)
+        && (!('status' in incoming()) || incoming().status == 'validee')
+        && incoming().sellerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().editableUntil >= request.time + duration.value(28, 'm')
+        && incoming().editableUntil <= request.time + duration.value(32, 'm');
+
+      allow update: if isValidId(saleId)
+        && isValidSale(incoming())
+        && incoming().saleNumber == existing().saleNumber
+        && incoming().locationId == existing().locationId
+        && incoming().sellerId == existing().sellerId
+        && incoming().sellerName == existing().sellerName
+        && incoming().sellerMatricule == existing().sellerMatricule
+        && incoming().editableUntil == existing().editableUntil
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Action 1 : Modification stricte pendant 30 minutes (horloge serveur uniquement)
+            request.time <= existing().createdAt + duration.value(30, 'm')
+            && (!('status' in existing()) || existing().status == 'validee')
+            && (!('status' in incoming()) || incoming().status == 'validee')
+            && canAccessLocation(existing().locationId)
+            && (
+              isSuperAdmin()
+              || isManager()
+              || (isVendeurPrincipal() && existing().locationId == userLocation())
+              || (isVendeurDepot() && existing().locationId == 'depot_principal' && existing().sellerId == request.auth.uid)
+            )
+            && incoming().lastEditedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'totalAmount', 'paymentMethod', 'paymentBreakdown', 'customerName', 'notes', 'updatedAt', 'lastEditedBy'])
+          )
+          || (
+            // Action 2 : Annulation tracée avec motif obligatoire (Super Admin / Manager autorisé)
+            (isSuperAdmin() || isManager())
+            && (!('status' in existing()) || existing().status == 'validee')
+            && incoming().status == 'annulee'
+            && incoming().items == existing().items
+            && incoming().totalAmount == existing().totalAmount
+            && incoming().paymentMethod == existing().paymentMethod
+            && (!('paymentBreakdown' in existing()) || incoming().paymentBreakdown == existing().paymentBreakdown)
+            && incoming().customerName == existing().customerName
+            && incoming().notes == existing().notes
+            && incoming().lastEditedBy == existing().lastEditedBy
+            && incoming().cancelledBy == request.auth.uid
+            && incoming().cancelledAt == request.time
+            && incoming().cancellationReason is string && incoming().cancellationReason.size() >= 5 && incoming().cancellationReason.size() <= 300
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledAt', 'cancelledBy', 'cancelledByName', 'cancellationReason', 'updatedAt'])
+          )
+        );
+
+      // Suppression définitive réservée exclusivement au Super Administrateur
+      allow delete: if isValidId(saleId) && isSuperAdmin();
+    }
+
+    match /daily_reports/{reportId} {
+      allow get: if isValidId(reportId) && canAccessLocation(resource.data.locationId);
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+        || (isVendeurDepot() && resource.data.locationId == 'depot_principal');
+
+      allow create: if isValidId(reportId)
+        && isValidDailyReport(incoming())
+        && canAccessLocation(incoming().locationId)
+        && incoming().status == 'valide'
+        && incoming().sellerId == request.auth.uid
+        && incoming().deletedAt == null
+        && incoming().deletedBy == null
+        && incoming().deletedByName == null
+        && incoming().deletionReason == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().editableUntil >= request.time + duration.value(28, 'm')
+        && incoming().editableUntil <= request.time + duration.value(32, 'm');
+
+      allow update: if isValidId(reportId)
+        && isValidDailyReport(incoming())
+        && incoming().reportNumber == existing().reportNumber
+        && incoming().reportDateKey == existing().reportDateKey
+        && incoming().reportDateLabel == existing().reportDateLabel
+        && incoming().locationId == existing().locationId
+        && incoming().locationName == existing().locationName
+        && incoming().sellerId == existing().sellerId
+        && incoming().sellerName == existing().sellerName
+        && incoming().sellerMatricule == existing().sellerMatricule
+        && incoming().editableUntil == existing().editableUntil
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Action 1 : Modification stricte pendant 30 minutes (horloge serveur uniquement)
+            request.time <= existing().createdAt + duration.value(30, 'm')
+            && existing().status == 'valide'
+            && incoming().status == 'valide'
+            && canAccessLocation(existing().locationId)
+            && (
+              isSuperAdmin()
+              || isManager()
+              || (isVendeurPrincipal() && existing().locationId == userLocation())
+              || (isVendeurDepot() && existing().locationId == 'depot_principal' && existing().sellerId == request.auth.uid)
+            )
+            && incoming().lastEditedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['salesIds', 'salesDetails', 'items', 'salesCount', 'totalQuantity', 'totalAmount', 'notes', 'updatedAt', 'lastEditedBy'])
+          )
+          || (
+            // Action 2 : Suppression logique uniquement (Manager / Super Admin, historique conservé)
+            (isSuperAdmin() || isManager())
+            && existing().status == 'valide'
+            && incoming().status == 'supprime'
+            && incoming().salesIds == existing().salesIds
+            && incoming().salesDetails == existing().salesDetails
+            && incoming().items == existing().items
+            && incoming().salesCount == existing().salesCount
+            && incoming().totalQuantity == existing().totalQuantity
+            && incoming().totalAmount == existing().totalAmount
+            && incoming().notes == existing().notes
+            && incoming().lastEditedBy == existing().lastEditedBy
+            && incoming().deletedBy == request.auth.uid
+            && incoming().deletedAt == request.time
+            && incoming().deletionReason is string && incoming().deletionReason.size() >= 5 && incoming().deletionReason.size() <= 300
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deletedAt', 'deletedBy', 'deletedByName', 'deletionReason', 'updatedAt'])
+          )
+        );
+
+      // Suppression physique strictement interdite : conservation obligatoire de l'historique
+      allow delete: if false;
+    }
+
+    match /finances/{entryId} {
+      allow get: if isValidId(entryId) && canAccessLocation(resource.data.locationId);
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+        || (isVendeurDepot() && resource.data.locationId == 'depot_principal');
+
+      allow create: if isValidId(entryId)
+        && isValidFinanceEntry(incoming())
+        && canAccessLocation(incoming().locationId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(entryId) && (isSuperAdmin() || isManager());
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (
+        isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+      );
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation());
+
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming())
+        && (isSuperAdmin() || isActiveUser())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      // Journal immuable
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /boutique_targets/{targetId} {
+      allow get: if isValidId(targetId) && (
+        isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+      );
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation());
+
+      allow create, update: if isValidId(targetId)
+        && isValidBoutiqueTarget(incoming())
+        && (isSuperAdmin() || isManager())
+        && targetId == incoming().locationId + '_' + incoming().productId
+        && (
+          exists(/databases/$(database)/documents/articles/$(incoming().productId))
+          || exists(/databases/$(database)/documents/products/$(incoming().productId))
+        )
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(targetId) && (isSuperAdmin() || isManager());
+    }
+
+    match /inventories/{inventoryId} {
+      allow get: if isValidId(inventoryId) && (
+        isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation())
+      );
+      allow list: if isSuperAdmin()
+        || isManager()
+        || (isVendeurPrincipal() && resource.data.locationId == userLocation());
+
+      allow create: if isValidId(inventoryId)
+        && isValidInventory(incoming())
+        && (isSuperAdmin() || isManager())
+        && (!('adjustmentsApplied' in incoming()) || incoming().adjustmentsApplied == false)
+        && (!('validatedBy' in incoming()) || incoming().validatedBy == null)
+        && (!('validatedByName' in incoming()) || incoming().validatedByName == null)
+        && (!('validatedAt' in incoming()) || incoming().validatedAt == null)
+        && incoming().performedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(inventoryId)
+        && isValidInventory(incoming())
+        && (isSuperAdmin() || isManager())
+        && incoming().inventoryNumber == existing().inventoryNumber
+        && incoming().locationId == existing().locationId
+        && incoming().performedBy == existing().performedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().status == 'brouillon'
+            && (!('adjustmentsApplied' in incoming()) || incoming().adjustmentsApplied == false)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'items', 'totalItemsChecked', 'discrepanciesCount', 'notes', 'updatedAt'])
+          )
+          || (
+            existing().status == 'cloture'
+            && existing().discrepanciesCount > 0
+            && (!('adjustmentsApplied' in existing()) || existing().adjustmentsApplied == false)
+            && incoming().adjustmentsApplied == true
+            && incoming().status == 'cloture'
+            && incoming().items == existing().items
+            && incoming().totalItemsChecked == existing().totalItemsChecked
+            && incoming().discrepanciesCount == existing().discrepanciesCount
+            && incoming().notes == existing().notes
+            && incoming().validatedBy == request.auth.uid
+            && incoming().validatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['adjustmentsApplied', 'validatedBy', 'validatedByName', 'validatedAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}

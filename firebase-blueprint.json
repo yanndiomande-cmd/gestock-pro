@@ -1,0 +1,399 @@
+{
+  "entities": {
+    "Location": {
+      "title": "Location",
+      "description": "Emplacement commercial de l'entreprise (Dépôt Principal, Boutique 1, Boutique 2)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2"], "maxLength": 32 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["depot", "boutique"] },
+        "address": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "type", "isActive", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Compte employé avec rôle RBAC et PII isolée (lisible uniquement par l'intéressé et le Super Administrateur)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matricule": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["super_admin", "manager", "vendeur_principal", "vendeur_depot"] },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2", "all"] },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "matricule", "firstName", "lastName", "email", "role", "locationId", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StaffDirectoryEntry": {
+      "title": "StaffDirectoryEntry",
+      "description": "Annuaire interne non-PII (sans email ni téléphone) pour affichage des noms et matricules dans les opérations",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matricule": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "manager", "vendeur_principal", "vendeur_depot"] },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2", "all"] },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "matricule", "displayName", "role", "locationId", "isActive", "updatedAt"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Compteur séquentiel atomique pour matricules, références d'articles, ventes et transferts",
+      "type": "object",
+      "properties": {
+        "currentValue": { "type": "integer" },
+        "prefix": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["currentValue", "prefix", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Catégorie d'articles gérée par le Responsable ou le Super Administrateur (ajout, modification, désactivation)",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Article du catalogue avec référence générée automatiquement, caractéristiques, prix et seuils configurables",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^ART-[0-9]{5,}$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "characteristics": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "purchasePrice": { "type": "integer" },
+        "sellingPrice": { "type": "integer" },
+        "minStockThreshold": { "type": "integer" },
+        "maxStockThreshold": { "type": "integer" },
+        "minStockFormula": { "type": "string", "enum": ["max_minus_offset", "custom"] },
+        "minStockOffset": { "type": "integer" },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "name", "characteristics", "category", "unit", "purchasePrice", "sellingPrice", "minStockThreshold", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StockLevel": {
+      "title": "StockLevel",
+      "description": "Quantité en stock d'un article sur un emplacement donné",
+      "type": "object",
+      "properties": {
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2"] },
+        "productId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productReference": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "productName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "quantity": { "type": "integer" },
+        "reservedQuantity": { "type": "integer" },
+        "lastTransferId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["locationId", "productId", "productReference", "productName", "quantity", "reservedQuantity", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Journal immuable des mouvements de stock par article et emplacement",
+      "type": "object",
+      "properties": {
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2"] },
+        "productId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productReference": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "productName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "type": { "type": "string", "enum": ["approvisionnement", "transfert_sortie", "transfert_entree", "transfert_rejet_retour", "vente", "vente_modification", "vente_annulation", "ajustement"] },
+        "quantityDelta": { "type": "integer" },
+        "balanceBefore": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "referenceId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 250 },
+        "performedBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "performedByName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["locationId", "productId", "productReference", "productName", "type", "quantityDelta", "balanceBefore", "balanceAfter", "referenceId", "performedBy", "performedByName", "createdAt"]
+    },
+    "Transfer": {
+      "title": "Transfer",
+      "description": "Bon de transfert de stock du Dépôt Principal vers Boutique 1 ou Boutique 2 avec suivi des quantités envoyées, reçues et rapprochement physique",
+      "type": "object",
+      "properties": {
+        "transferNumber": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^TRF-[0-9]{4}-[0-9]{4,}$" },
+        "sourceLocationId": { "type": "string", "enum": ["depot_principal"] },
+        "destinationLocationId": { "type": "string", "enum": ["boutique_1", "boutique_2"] },
+        "status": { "type": "string", "enum": ["en_attente", "valide", "rejete"] },
+        "items": { "type": "array", "description": "Lignes d'articles transférés avec caractéristiques, quantités envoyées, reçues et retournées (max 50 lignes)" },
+        "totalItemsCount": { "type": "integer" },
+        "receivedItemsCount": { "type": "integer" },
+        "totalValue": { "type": "integer" },
+        "receivedValue": { "type": "integer" },
+        "hasDiscrepancy": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "anomalyComment": { "type": "string", "maxLength": 400 },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "reconciliationStatus": { "type": "string", "enum": ["non_requis", "en_attente_rapprochement", "rapproche"] },
+        "reconciledBy": { "type": "string", "maxLength": 128 },
+        "reconciledByName": { "type": "string", "maxLength": 160 },
+        "reconciledAt": { "type": "string", "format": "date-time" },
+        "reconciliationNote": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "validatedBy": { "type": "string", "maxLength": 128 },
+        "validatedByName": { "type": "string", "maxLength": 160 },
+        "validatedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transferNumber", "sourceLocationId", "destinationLocationId", "status", "items", "totalItemsCount", "totalValue", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Rapport de vente modifiable pendant 30 minutes puis verrouillé automatiquement",
+      "type": "object",
+      "properties": {
+        "saleNumber": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^VNT-[0-9]{4}-[0-9]{4,}$" },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2"] },
+        "sellerId": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "sellerName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "sellerMatricule": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "items": { "type": "array", "description": "Lignes de vente avec caractéristiques, quantité, prix unitaire, coût d'achat historique et total ligne (max 50 lignes)" },
+        "totalAmount": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["especes", "mobile_money", "virement", "carte"] },
+        "paymentBreakdown": { "type": "array", "description": "Répartition multi-modes de paiement éventuelle (max 4 modes)" },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["validee", "annulee"] },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "cancelledBy": { "type": "string", "maxLength": 128 },
+        "cancelledByName": { "type": "string", "maxLength": 160 },
+        "cancellationReason": { "type": "string", "maxLength": 300 },
+        "editableUntil": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastEditedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["saleNumber", "locationId", "sellerId", "sellerName", "sellerMatricule", "items", "totalAmount", "paymentMethod", "editableUntil", "createdAt", "updatedAt"]
+    },
+    "FinanceEntry": {
+      "title": "FinanceEntry",
+      "description": "Mouvement financier de caisse ou dépense par emplacement en FCFA avec référence automatique",
+      "type": "object",
+      "properties": {
+        "referenceNumber": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^(DEP|FIN)-[0-9]{4}-[0-9]{4,}$" },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2"] },
+        "type": { "type": "string", "enum": ["recette_vente", "depense", "versement_banque", "apport_caisse"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "amount": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["especes", "mobile_money", "virement", "carte"] },
+        "description": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "relatedSaleId": { "type": "string", "maxLength": 128 },
+        "receiptUrl": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["locationId", "type", "category", "amount", "description", "createdBy", "createdByName", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Trace d'audit immuable (append-only) de toutes les opérations sensibles",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "entityType": { "type": "string", "enum": ["user", "product", "category", "stock", "transfer", "sale", "daily_report", "finance", "location", "inventory"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2", "all"] },
+        "actorUid": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "manager", "vendeur_principal", "vendeur_depot"] },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "entityType", "entityId", "locationId", "actorUid", "actorName", "actorRole", "summary", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Invitation pré-provisionnée par le Super Administrateur (sans auto-inscription)",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "matricule": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["super_admin", "manager", "vendeur_principal", "vendeur_depot"] },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2", "all"] },
+        "isClaimed": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "matricule", "firstName", "lastName", "phone", "role", "locationId", "isClaimed", "createdBy", "createdAt", "updatedAt"]
+    },
+    "BoutiqueTarget": {
+      "title": "BoutiqueTarget",
+      "description": "Quantité cible de référence par article et par boutique pour le calcul du réapprovisionnement",
+      "type": "object",
+      "properties": {
+        "locationId": { "type": "string", "enum": ["boutique_1", "boutique_2"] },
+        "productId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productReference": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "productName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "targetQuantity": { "type": "integer" },
+        "updatedBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "updatedByName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["locationId", "productId", "productReference", "productName", "targetQuantity", "updatedBy", "updatedByName", "updatedAt"]
+    },
+    "InventoryRecord": {
+      "title": "InventoryRecord",
+      "description": "Fiche d'inventaire physique par emplacement, comparaison théorique/réelle, justification des écarts et validation explicite des régularisations",
+      "type": "object",
+      "properties": {
+        "inventoryNumber": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^INV-[0-9]{4}-[0-9]{4,}$" },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2"] },
+        "status": { "type": "string", "enum": ["brouillon", "cloture"] },
+        "items": { "type": "array", "description": "Lignes comptées avec quantités théoriques, réelles, écarts et justifications" },
+        "totalItemsChecked": { "type": "integer" },
+        "discrepanciesCount": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "adjustmentsApplied": { "type": "boolean" },
+        "validatedBy": { "type": "string", "maxLength": 128 },
+        "validatedByName": { "type": "string", "maxLength": 160 },
+        "validatedAt": { "type": "string", "format": "date-time" },
+        "performedBy": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "performedByName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inventoryNumber", "locationId", "status", "items", "totalItemsChecked", "discrepanciesCount", "performedBy", "performedByName", "createdAt", "updatedAt"]
+    },
+    "DailyReport": {
+      "title": "DailyReport",
+      "description": "Rapport journalier établi par vendeur et emplacement, modifiable 30 min côté serveur avec suppression logique uniquement",
+      "type": "object",
+      "properties": {
+        "reportNumber": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^RPT-[0-9]{4}-[0-9]{4,}$" },
+        "reportDateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "reportDateLabel": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "locationId": { "type": "string", "enum": ["depot_principal", "boutique_1", "boutique_2"] },
+        "locationName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sellerId": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "sellerName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "sellerMatricule": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "salesIds": { "type": "array", "description": "Identifiants des ventes incluses dans le rapport" },
+        "salesDetails": { "type": "array", "description": "Détails des tickets de vente de la journée" },
+        "items": { "type": "array", "description": "Synthèse des articles vendus (réf, désignation, caractéristiques, quantité, PU, total)" },
+        "salesCount": { "type": "integer" },
+        "totalQuantity": { "type": "integer" },
+        "totalAmount": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["valide", "supprime"] },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedBy": { "type": "string", "maxLength": 128 },
+        "deletedByName": { "type": "string", "maxLength": 160 },
+        "deletionReason": { "type": "string", "maxLength": 300 },
+        "editableUntil": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastEditedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["reportNumber", "reportDateKey", "reportDateLabel", "locationId", "locationName", "sellerId", "sellerName", "sellerMatricule", "salesIds", "salesDetails", "items", "salesCount", "totalQuantity", "totalAmount", "status", "editableUntil", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/Location" },
+      "description": "Référentiel des 3 sites (Dépôt Principal, Boutique 1, Boutique 2)"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profils utilisateurs complets et rôles RBAC (accès PII restreint)"
+    },
+    "/staff_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Invitations créées exclusivement par le Super Administrateur pour liaison Google/Email"
+    },
+    "/staff_directory/{userId}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryEntry" },
+      "description": "Annuaire sans PII pour affichage des noms/matricules par le personnel actif"
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Compteurs transactionnels pour références et numérotation séquentielle"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Référentiel des catégories d'articles (ajout, modification, désactivation)"
+    },
+    "/articles/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalogue global des articles (collection principale)"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalogue hérité des articles (lecture/compatibilité)"
+    },
+    "/stocks/{stockId}": {
+      "schema": { "$ref": "#/entities/StockLevel" },
+      "description": "Niveaux de stock par emplacement et article"
+    },
+    "/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Grand livre des mouvements de stock"
+    },
+    "/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/Transfer" },
+      "description": "Transferts du Dépôt Principal vers Boutique 1 et Boutique 2"
+    },
+    "/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "Rapports de ventes avec verrouillage automatique après 30 minutes"
+    },
+    "/daily_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DailyReport" },
+      "description": "Rapports journaliers établis par vendeur/boutique, modifiables 30 min et supprimables logiquement uniquement"
+    },
+    "/finances/{entryId}": {
+      "schema": { "$ref": "#/entities/FinanceEntry" },
+      "description": "Mouvements financiers, recettes et dépenses par emplacement"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Journal immuable d'historisation des opérations"
+    },
+    "/boutique_targets/{targetId}": {
+      "schema": { "$ref": "#/entities/BoutiqueTarget" },
+      "description": "Quantités cibles de référence par boutique et article"
+    },
+    "/inventories/{inventoryId}": {
+      "schema": { "$ref": "#/entities/InventoryRecord" },
+      "description": "Fiches d'inventaires physiques par emplacement"
+    }
+  }
+}
